@@ -1,32 +1,29 @@
+[CmdletBinding()]
 param(
-    [string]$ProjectPath = "C:\inetpub\LandingClaro"
+    [Parameter(Mandatory = $true)]
+    [string]$ServiceAccount,
+
+    [Parameter(Mandatory = $true)]
+    [uri]$PublicUrl,
+
+    [ValidateSet(8008)]
+    [int]$Port = 8008,
+
+    [switch]$AllowInternalHttp,
+    [switch]$SkipFirewall,
+    [string]$ProjectPath = (Split-Path -Parent $PSScriptRoot)
 )
 
-$ErrorActionPreference = "Stop"
-
-if (-not (Test-Path (Join-Path $ProjectPath "manage.py"))) {
-    throw "No se encontro manage.py en $ProjectPath"
+$publisher = Join-Path $ProjectPath 'scripts\publicar_portal_windows.ps1'
+if (-not (Test-Path $publisher -PathType Leaf)) {
+    throw "No se encontro $publisher. Actualiza el repositorio completo."
 }
 
-Set-Location $ProjectPath
-
-if (-not (Test-Path ".venv\Scripts\python.exe")) {
-    py -3.12 -m venv .venv
-}
-
-& ".venv\Scripts\python.exe" -m pip install --upgrade pip
-& ".venv\Scripts\python.exe" -m pip install -r requirements.txt
-& ".venv\Scripts\python.exe" manage.py migrate
-& ".venv\Scripts\python.exe" manage.py collectstatic --noinput
-& ".venv\Scripts\python.exe" manage.py check --deploy
-
-if (-not (Get-NetFirewallRule -DisplayName "Landing Claro HTTP 8007" -ErrorAction SilentlyContinue)) {
-    New-NetFirewallRule `
-        -DisplayName "Landing Claro HTTP 8007" `
-        -Direction Inbound `
-        -Protocol TCP `
-        -LocalPort 8007 `
-        -Action Allow
-}
-
-Write-Host "Preparacion completada. Continue con IIS y el servicio Waitress segun DEPLOY_WINDOWS.md."
+& $publisher `
+    -ServiceAccount $ServiceAccount `
+    -PublicUrl $PublicUrl `
+    -Port $Port `
+    -AllowInternalHttp:$AllowInternalHttp `
+    -SkipFirewall:$SkipFirewall `
+    -ProjectPath $ProjectPath
+exit $LASTEXITCODE

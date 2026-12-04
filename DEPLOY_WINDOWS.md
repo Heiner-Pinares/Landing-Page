@@ -1,122 +1,193 @@
-# Despliegue en Windows Server
+# Publicación permanente en Windows Server
 
-## Arquitectura objetivo
+## Arquitectura final
 
-- URL para usuarios: `http://172.19.194.219:8007`
-- IIS: puerto público `8007`
-- Waitress: `127.0.0.1:8008`, accesible solo desde el servidor
-- IIS sirve `/static/` y `/media/`; el resto se reenvía a Waitress
+- URL interna: `http://172.19.194.219:8008`
+- Servidor WSGI: Waitress en `0.0.0.0:8008`, 8 hilos.
+- Inicio automático: tarea `ClaroFacturacionLanding-8008` al arrancar Windows.
+- Supervisor: reinicia Waitress de forma controlada si el proceso termina.
+- Estáticos: WhiteNoise desde
+  `C:\ProgramData\ClaroFacturacionLanding\staticfiles`.
+- Logs: `C:\ProgramData\ClaroFacturacionLanding\logs`.
+- Datos del portal: la base SQLite y `media` permanecen en el proyecto.
 
-## 1. Requisitos del servidor
+No se utiliza `runserver`, IIS, NSSM ni carpetas de otros portales. HTTPS debe
+terminar en un proxy corporativo autorizado; esta instalación usa HTTP interno.
 
-Instalar:
+## Requisitos
 
-- Python 3.12 de 64 bits
-- IIS con la característica **Static Content**
-- IIS URL Rewrite
-- IIS Application Request Routing (ARR), con **Enable Proxy** activado
-- NSSM, disponible en el `PATH`, para registrar Waitress como servicio
+- Ejecutar PowerShell como administrador.
+- Conservar el entorno virtual existente en `.venv` o `venv`.
+- La cuenta de servicio debe tener derecho a iniciar sesión como tarea por
+  lotes, o la política corporativa debe concedérselo.
+- El puerto TCP `8008` debe estar libre.
+- `db.sqlite3` y `media` deben restaurarse desde el respaldo del servidor; los
+  scripts no los reemplazan.
 
-## 2. Variables de entorno
-
-Después de copiar el proyecto a `C:\inetpub\LandingClaro`, generar una clave
-distinta a la del entorno anterior:
+Instalar las dependencias nuevas dentro del entorno existente, sin actualizar
+Python ni librerías globales:
 
 ```powershell
-[byte[]]$secretBytes = 1..64 | ForEach-Object { Get-Random -Maximum 256 }
-$secret = [Convert]::ToBase64String($secretBytes)
+cd "D:\Automatizaciones H\Landing Page\Landing-Page"
+
+if (Test-Path ".\.venv\Scripts\python.exe") {
+    $python = ".\.venv\Scripts\python.exe"
+} else {
+    $python = ".\venv\Scripts\python.exe"
+}
+
+& $python -m pip install -r requirements.txt
+```
+
+## Secretos
+
+`DJANGO_SECRET_KEY` y `POWER_AUTOMATE_URL` deben existir como variables de
+entorno del servidor. No se escriben en los scripts, argumentos, repositorio ni
+logs. `DJANGO_SECRET_KEY` es obligatoria; el flujo de IA solo es necesario si el
+asistente está habilitado.
+
+Para generar una clave Django sin mostrarla:
+
+```powershell
+[byte[]]$bytes = 1..64 | ForEach-Object { Get-Random -Maximum 256 }
+$secret = [Convert]::ToBase64String($bytes)
 [Environment]::SetEnvironmentVariable("DJANGO_SECRET_KEY", $secret, "Machine")
-[Environment]::SetEnvironmentVariable("DJANGO_DEBUG", "False", "Machine")
-[Environment]::SetEnvironmentVariable("DJANGO_ALLOWED_HOSTS", "172.19.194.219", "Machine")
-[Environment]::SetEnvironmentVariable("DJANGO_CSRF_TRUSTED_ORIGINS", "http://172.19.194.219:8007", "Machine")
-[Environment]::SetEnvironmentVariable("WAITRESS_HOST", "127.0.0.1", "Machine")
-[Environment]::SetEnvironmentVariable("WAITRESS_PORT", "8008", "Machine")
+Remove-Variable secret, bytes
+```
+
+Para registrar la URL firmada de Power Automate sin pegarla en el comando:
+
+```powershell
+$secureValue = Read-Host "URL firmada de Power Automate" -AsSecureString
+$pointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secureValue)
+try {
+    $value = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($pointer)
+    [Environment]::SetEnvironmentVariable("POWER_AUTOMATE_URL", $value, "Machine")
+} finally {
+    if ($pointer -ne [IntPtr]::Zero) {
+        [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($pointer)
+    }
+    Remove-Variable value, secureValue -ErrorAction SilentlyContinue
+}
 [Environment]::SetEnvironmentVariable("AI_ASSISTANT_ENABLED", "true", "Machine")
-[Environment]::SetEnvironmentVariable("AI_REQUEST_TIMEOUT", "90", "Machine")
-[Environment]::SetEnvironmentVariable("AI_MAX_INPUT_LENGTH", "4000", "Machine")
-[Environment]::SetEnvironmentVariable("AI_MAX_HISTORY_MESSAGES", "10", "Machine")
 ```
 
-Configurar también `POWER_AUTOMATE_URL` manualmente con la URL firmada entregada
-por el responsable autorizado. No pegar su valor en este documento ni en Git:
+Cerrar y abrir PowerShell después de configurar variables `Machine`.
+
+## Primera publicación
+
+Desde la raíz del proyecto, en PowerShell como administrador:
 
 ```powershell
-[Environment]::SetEnvironmentVariable("POWER_AUTOMATE_URL", "PEGAR_AQUI_SOLO_EN_EL_SERVIDOR", "Machine")
+powershell.exe -NoProfile -ExecutionPolicy Bypass `
+  -File ".\scripts\publicar_portal_windows.ps1" `
+  -ServiceAccount "DOMINIO\usuario_servicio" `
+  -PublicUrl "http://172.19.194.219:8008" `
+  -Port 8008 `
+  -AllowInternalHttp
 ```
 
-La configuración completa y las opciones de autorización se explican en
-`AI_ASSISTANT.md`. Reiniciar el servicio si se cambia cualquier variable.
+El script solicita la contraseña interactivamente, la entrega al Programador de
+tareas y la elimina de memoria. Nunca la guarda en texto plano.
 
-Abrir una consola nueva después de definirlas.
+Antes de registrar la tarea, el script valida:
 
-La base `db.sqlite3` y la carpeta `media` están excluidas de Git porque contienen
-datos de producción. Restaurarlas desde un respaldo seguro dentro de
-`C:\inetpub\LandingClaro` antes de continuar. No copiar el entorno `venv` de
-otro equipo; el siguiente paso crea uno nuevo.
+- entorno virtual y dependencias;
+- `check --deploy`;
+- conexión con la base de datos;
+- ausencia de migraciones pendientes;
+- `collectstatic` y permisos de escritura;
+- disponibilidad del puerto `8008`;
+- ausencia de procesos ajenos en ese puerto.
 
-## 3. Preparar el proyecto
+Como la URL aprobada es HTTP interno, `check --deploy` puede mostrar advertencias
+de HSTS, redirección SSL y cookies `Secure`. No se fuerzan esas opciones porque
+romperían HTTP; deben activarse solamente cuando un proxy corporativo termine
+HTTPS. Los errores reales de Django sí cancelan la publicación.
 
-Desde una consola nueva de PowerShell como administrador:
+También crea una regla idempotente de firewall limitada a perfiles
+`Domain,Private` y `LocalSubnet`. Para que el equipo de infraestructura gestione
+la regla por separado, agregar `-SkipFirewall`.
+
+Si existen migraciones pendientes, la publicación se cancela. Aplicarlas
+deliberadamente y volver a ejecutar el publicador:
 
 ```powershell
-Set-ExecutionPolicy -Scope Process Bypass
-cd C:\inetpub\LandingClaro
-.\deployment\configure_server.ps1 -ProjectPath "C:\inetpub\LandingClaro"
+& $python manage.py migrate
 ```
 
-El script crea `.venv`, instala las dependencias, ejecuta las migraciones,
-reúne los archivos estáticos, valida Django y abre el puerto TCP 8007.
+## Administración
 
-## 4. Registrar Waitress como servicio
-
-Desde PowerShell como administrador:
+Los comandos admitidos son exactamente:
 
 ```powershell
-nssm install LandingClaroWaitress "C:\inetpub\LandingClaro\.venv\Scripts\python.exe" "C:\inetpub\LandingClaro\deployment\waitress_server.py"
-nssm set LandingClaroWaitress AppDirectory "C:\inetpub\LandingClaro"
-nssm set LandingClaroWaitress Start SERVICE_AUTO_START
-nssm set LandingClaroWaitress AppStdout "C:\inetpub\LandingClaro\logs\waitress.log"
-nssm set LandingClaroWaitress AppStderr "C:\inetpub\LandingClaro\logs\waitress-error.log"
-New-Item -ItemType Directory -Force "C:\inetpub\LandingClaro\logs"
-nssm start LandingClaroWaitress
+.\scripts\portal.cmd start
+.\scripts\portal.cmd stop
+.\scripts\portal.cmd restart
+.\scripts\portal.cmd status
+.\scripts\portal.cmd logs
 ```
 
-La cuenta utilizada por el servicio necesita permisos de modificación sobre
-`db.sqlite3`, `media` y `logs`.
+`stop` crea una marca persistente antes de cerrar Waitress. Por ello el
+supervisor no lo reinicia hasta recibir `start`. `restart` espera el cierre y
+evita levantar dos instancias simultáneas.
 
-## 5. Configurar IIS
+## Actualización segura
 
-1. Crear un Application Pool llamado `LandingClaro` con **No Managed Code**.
-2. Crear un sitio llamado `LandingClaro`.
-3. Usar como ruta física `C:\inetpub\LandingClaro`.
-4. Configurar el binding HTTP con IP `172.19.194.219` y puerto `8007`.
-5. Asignar el Application Pool `LandingClaro`.
-6. Conceder lectura a `IIS_IUSRS` sobre `staticfiles` y `media`.
-7. Confirmar en ARR que **Enable Proxy** esté activado.
+1. Respaldar `db.sqlite3` y `media`.
+2. Ejecutar `portal.cmd stop`.
+3. Actualizar el repositorio sin reemplazar la base ni `media`.
+4. Instalar `requirements.txt` en el mismo entorno virtual.
+5. Revisar y aplicar migraciones autorizadas.
+6. Ejecutar nuevamente `publicar_portal_windows.ps1`; el proceso es idempotente.
+7. Comprobar `portal.cmd status` y `portal.cmd logs`.
 
-El archivo `web.config` incluido publica los archivos estáticos y reenvía las
-rutas de Django a Waitress.
-
-## 6. Verificación
+## Verificación
 
 ```powershell
 Invoke-WebRequest http://127.0.0.1:8008/ -UseBasicParsing
-Invoke-WebRequest http://172.19.194.219:8007/ -UseBasicParsing
-Invoke-WebRequest http://172.19.194.219:8007/admin/ -UseBasicParsing
+Invoke-WebRequest http://172.19.194.219:8008/ -UseBasicParsing
+.\scripts\portal.cmd status
+.\scripts\portal.cmd logs
 ```
 
-Comprobar también la portada, un anuncio, una imagen del carrusel, el historial
-y el acceso al panel administrativo. Abrir Facturita, enviar una consulta breve
-y verificar en las herramientas del navegador que solo se llame a
-`/api/ai/chat/`, sin exponer la URL de Power Automate.
+En el navegador comprobar portada, anuncios, imágenes, historial, panel de
+administración y Facturita. La llamada del asistente debe dirigirse solamente a
+`/api/ai/chat/`; la URL de Power Automate nunca debe aparecer en el navegador.
 
-## Datos que deben respaldarse
+## Solución de problemas
 
-Antes de cada despliegue guardar una copia de:
+### Puerto ocupado
 
-- `db.sqlite3`
-- `media/`
+```powershell
+Get-NetTCPConnection -State Listen -LocalPort 8008 |
+  Select-Object LocalAddress, LocalPort, OwningProcess
+```
 
-Estos elementos no se publican en Git. Deben transferirse de forma separada y
-no deben sustituirse durante una actualización de código sin haber confirmado
-previamente el respaldo.
+El publicador nunca finaliza un proceso ajeno. Identificar al propietario antes
+de actuar.
+
+### La tarea aparece `Ready`
+
+`Ready` es normal cuando el portal fue detenido con `portal.cmd stop`. Ejecutar
+`portal.cmd start`. Si debería estar activo, revisar `status`, luego `logs` y el
+código de `Ultimo resultado`.
+
+### Proceso caído
+
+El supervisor espera 15 segundos antes de reiniciar. Tras cinco fallos en diez
+minutos espera cinco minutos para evitar un bucle agresivo. Consultar los logs
+`portal-*`, `waitress-*-stdout` y `waitress-*-stderr`.
+
+### Permisos
+
+Volver a ejecutar el publicador como administrador. Este reaplica permisos solo
+sobre `C:\ProgramData\ClaroFacturacionLanding`, `db.sqlite3`, `media` y los
+accesos mínimos necesarios del proyecto, sin tocar otros portales.
+
+### Desinstalación controlada
+
+La desinstalación no está automatizada para evitar eliminaciones accidentales.
+Primero ejecutar `portal.cmd stop`; luego un administrador puede retirar
+explícitamente la tarea y la regla por sus nombres exclusivos. No borrar
+`db.sqlite3` ni `media` sin respaldo.
