@@ -9,6 +9,9 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     # Python Embedded does not automatically include the script directory.
     sys.path.insert(0, str(PROJECT_ROOT))
+PROJECT_LIBS = PROJECT_ROOT / 'libs'
+if PROJECT_LIBS.is_dir() and str(PROJECT_LIBS) not in sys.path:
+    sys.path.insert(0, str(PROJECT_LIBS))
 
 from django.db import connections
 from waitress.server import create_server

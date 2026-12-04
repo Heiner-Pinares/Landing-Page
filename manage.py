@@ -10,6 +10,10 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
+PROJECT_LIBS = PROJECT_ROOT / 'libs'
+if PROJECT_LIBS.is_dir() and str(PROJECT_LIBS) not in sys.path:
+    # Keeps dependencies isolated when the server uses Python Embedded.
+    sys.path.insert(0, str(PROJECT_LIBS))
 
 
 def main():

@@ -128,14 +128,23 @@ $PythonCandidates = @(
 $PythonPath = $PythonCandidates |
     Where-Object { Test-Path $_ -PathType Leaf } |
     Select-Object -First 1
+$PythonMode = 'VirtualEnvironment'
 if (-not $PythonPath) {
-    Stop-Publication (
-        'No se encontro un entorno virtual existente. Se esperaba ' +
-        '.venv\Scripts\python.exe o venv\Scripts\python.exe. ' +
-        'No se reinstalo Python ni se modificaron otros proyectos.'
-    )
+    $pythonCommand = Get-Command 'python.exe' -ErrorAction SilentlyContinue
+    if (-not $pythonCommand) {
+        $pythonCommand = Get-Command 'python' -ErrorAction SilentlyContinue
+    }
+    if (-not $pythonCommand) {
+        Stop-Publication (
+            'No se encontro .venv, venv ni un comando python existente. ' +
+            'No se reinstalo Python ni se modificaron otros proyectos.'
+        )
+    }
+    $PythonPath = $pythonCommand.Source
+    $PythonMode = 'ProjectLocalLibraries'
 }
 $PythonPath = (Resolve-Path $PythonPath).Path
+$ProjectLibraries = Join-Path $ProjectPath 'libs'
 
 $secret = [Environment]::GetEnvironmentVariable('DJANGO_SECRET_KEY', 'Process')
 if ([string]::IsNullOrWhiteSpace($secret)) {
@@ -192,13 +201,26 @@ $env:WAITRESS_PORT = [string]$Port
 $env:WAITRESS_THREADS = '8'
 $env:WAITRESS_CHANNEL_TIMEOUT = '120'
 
-Write-Host 'Validando dependencias del entorno virtual...'
+Write-Host 'Validando dependencias del entorno Python...'
+$dependencyProbe = @'
+import sys
+sys.path.insert(0, sys.argv[1])
+import django, PIL, requests, waitress, whitenoise
+print("Dependencias OK")
+'@
+$dependencyFix = if ($PythonMode -eq 'VirtualEnvironment') {
+    "`"$PythonPath`" -m pip install -r requirements.txt"
+}
+else {
+    "`"$PythonPath`" -m pip install --target `"$ProjectLibraries`" " +
+    '--ignore-installed -r requirements.txt'
+}
 Invoke-CheckedCommand -FilePath $PythonPath -Arguments @(
     '-c',
-    'import django, PIL, requests, waitress, whitenoise; print("Dependencias OK")'
+    $dependencyProbe,
+    $ProjectLibraries
 ) -FailureMessage (
-    "Faltan dependencias. Activa el entorno existente y ejecuta: `"$PythonPath`" " +
-    '-m pip install -r requirements.txt'
+    "Faltan dependencias. Ejecuta: $dependencyFix"
 )
 
 Write-Host 'Validando configuracion de produccion...'
@@ -252,6 +274,8 @@ $config = [ordered]@{
     FirewallName = $FirewallName
     ProjectPath = $ProjectPath
     PythonPath = $PythonPath
+    PythonMode = $PythonMode
+    LibrariesPath = $ProjectLibraries
     PublicUrl = $origin
     AllowedHosts = ($allowedHosts -join ',')
     CsrfTrustedOrigins = $origin

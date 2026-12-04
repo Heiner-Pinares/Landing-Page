@@ -17,27 +17,39 @@ terminar en un proxy corporativo autorizado; esta instalación usa HTTP interno.
 ## Requisitos
 
 - Ejecutar PowerShell como administrador.
-- Conservar el entorno virtual existente en `.venv` o `venv`.
+- Reutilizar `.venv`/`venv` cuando exista. Si el servidor utiliza Python
+  Embedded, las dependencias se mantienen aisladas en `libs` dentro del
+  proyecto.
 - La cuenta de servicio debe tener derecho a iniciar sesión como tarea por
   lotes, o la política corporativa debe concedérselo.
 - El puerto TCP `8008` debe estar libre.
 - `db.sqlite3` y `media` deben restaurarse desde el respaldo del servidor; los
   scripts no los reemplazan.
 
-Instalar las dependencias nuevas dentro del entorno existente, sin actualizar
-Python ni librerías globales:
+Instalar las dependencias sin actualizar Python ni librerías globales. Este
+bloque detecta automáticamente el mecanismo disponible:
 
 ```powershell
 cd "D:\Automatizaciones H\Landing Page\Landing-Page"
 
 if (Test-Path ".\.venv\Scripts\python.exe") {
-    $python = ".\.venv\Scripts\python.exe"
+    $python = (Resolve-Path ".\.venv\Scripts\python.exe").Path
+    & $python -m pip install -r requirements.txt
+} elseif (Test-Path ".\venv\Scripts\python.exe") {
+    $python = (Resolve-Path ".\venv\Scripts\python.exe").Path
+    & $python -m pip install -r requirements.txt
 } else {
-    $python = ".\venv\Scripts\python.exe"
+    $python = (Get-Command python.exe).Source
+    & $python -m pip install `
+      --target ".\libs" `
+      --ignore-installed `
+      -r requirements.txt
 }
-
-& $python -m pip install -r requirements.txt
 ```
+
+En tu servidor actual se utiliza la tercera alternativa porque `python.exe`
+corresponde a Python 3.13.9 Embedded. `libs` está excluida de Git y es cargada
+explícitamente por `manage.py` y el arranque de Waitress.
 
 ## Secretos
 
@@ -137,7 +149,8 @@ evita levantar dos instancias simultáneas.
 1. Respaldar `db.sqlite3` y `media`.
 2. Ejecutar `portal.cmd stop`.
 3. Actualizar el repositorio sin reemplazar la base ni `media`.
-4. Instalar `requirements.txt` en el mismo entorno virtual.
+4. Instalar `requirements.txt` con el mismo mecanismo usado en la primera
+   publicación (`.venv`, `venv` o `libs`).
 5. Revisar y aplicar migraciones autorizadas.
 6. Ejecutar nuevamente `publicar_portal_windows.ps1`; el proceso es idempotente.
 7. Comprobar `portal.cmd status` y `portal.cmd logs`.

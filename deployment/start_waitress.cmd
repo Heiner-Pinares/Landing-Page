@@ -9,7 +9,12 @@ if not exist "%PYTHON_EXE%" (
 )
 
 if not exist "%PYTHON_EXE%" (
-    echo ERROR: No se encontro .venv ni venv dentro de "%PROJECT_DIR%".
+    set "PYTHON_EXE="
+    for /f "delims=" %%I in ('where python.exe 2^>nul') do if not defined PYTHON_EXE set "PYTHON_EXE=%%I"
+)
+
+if not defined PYTHON_EXE (
+    echo ERROR: No se encontro .venv, venv ni python.exe en PATH.
     exit /b 2
 )
 
