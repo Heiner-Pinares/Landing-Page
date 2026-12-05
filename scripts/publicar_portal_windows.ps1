@@ -12,11 +12,15 @@ param(
     [switch]$AllowInternalHttp,
     [switch]$SkipFirewall,
 
-    [string]$ProjectPath = (Split-Path -Parent $PSScriptRoot)
+    [string]$ProjectPath
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+
+if ([string]::IsNullOrWhiteSpace($ProjectPath)) {
+    $ProjectPath = Split-Path -Parent $PSScriptRoot
+}
 
 $PortalName = 'ClaroFacturacionLanding'
 $TaskName = 'ClaroFacturacionLanding-8008'

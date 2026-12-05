@@ -11,8 +11,12 @@ param(
 
     [switch]$AllowInternalHttp,
     [switch]$SkipFirewall,
-    [string]$ProjectPath = (Split-Path -Parent $PSScriptRoot)
+    [string]$ProjectPath
 )
+
+if ([string]::IsNullOrWhiteSpace($ProjectPath)) {
+    $ProjectPath = Split-Path -Parent $PSScriptRoot
+}
 
 $publisher = Join-Path $ProjectPath 'scripts\publicar_portal_windows.ps1'
 if (-not (Test-Path $publisher -PathType Leaf)) {
