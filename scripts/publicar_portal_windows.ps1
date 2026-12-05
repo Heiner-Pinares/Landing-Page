@@ -121,30 +121,40 @@ if ($PublicUrl.Scheme -eq 'http' -and -not $AllowInternalHttp) {
     Stop-Publication 'Para HTTP interno agrega -AllowInternalHttp. No se habilitara HTTPS ficticio.'
 }
 
-$PythonCandidates = @(
-    (Join-Path $ProjectPath '.venv\Scripts\python.exe'),
-    (Join-Path $ProjectPath 'venv\Scripts\python.exe')
-)
-$PythonPath = $PythonCandidates |
-    Where-Object { Test-Path $_ -PathType Leaf } |
-    Select-Object -First 1
-$PythonMode = 'VirtualEnvironment'
-if (-not $PythonPath) {
-    $pythonCommand = Get-Command 'python.exe' -ErrorAction SilentlyContinue
-    if (-not $pythonCommand) {
-        $pythonCommand = Get-Command 'python' -ErrorAction SilentlyContinue
-    }
-    if (-not $pythonCommand) {
-        Stop-Publication (
-            'No se encontro .venv, venv ni un comando python existente. ' +
-            'No se reinstalo Python ni se modificaron otros proyectos.'
-        )
-    }
+$ProjectLibraries = Join-Path $ProjectPath 'libs'
+$pythonCommand = Get-Command 'python.exe' -ErrorAction SilentlyContinue
+if (-not $pythonCommand) {
+    $pythonCommand = Get-Command 'python' -ErrorAction SilentlyContinue
+}
+
+# libs was installed with the server's Python Embedded interpreter. Prefer
+# that exact interpreter so compiled wheels such as Pillow remain compatible,
+# even when an older or incomplete .venv directory is also present.
+if ((Test-Path $ProjectLibraries -PathType Container) -and $pythonCommand) {
     $PythonPath = $pythonCommand.Source
     $PythonMode = 'ProjectLocalLibraries'
 }
+else {
+    $PythonCandidates = @(
+        (Join-Path $ProjectPath '.venv\Scripts\python.exe'),
+        (Join-Path $ProjectPath 'venv\Scripts\python.exe')
+    )
+    $PythonPath = $PythonCandidates |
+        Where-Object { Test-Path $_ -PathType Leaf } |
+        Select-Object -First 1
+    $PythonMode = 'VirtualEnvironment'
+    if (-not $PythonPath) {
+        if (-not $pythonCommand) {
+            Stop-Publication (
+                'No se encontro .venv, venv ni un comando python existente. ' +
+                'No se reinstalo Python ni se modificaron otros proyectos.'
+            )
+        }
+        $PythonPath = $pythonCommand.Source
+        $PythonMode = 'ProjectLocalLibraries'
+    }
+}
 $PythonPath = (Resolve-Path $PythonPath).Path
-$ProjectLibraries = Join-Path $ProjectPath 'libs'
 
 $secret = [Environment]::GetEnvironmentVariable('DJANGO_SECRET_KEY', 'Process')
 if ([string]::IsNullOrWhiteSpace($secret)) {
@@ -201,8 +211,9 @@ $env:WAITRESS_PORT = [string]$Port
 $env:WAITRESS_THREADS = '8'
 $env:WAITRESS_CHANNEL_TIMEOUT = '120'
 
+Write-Host "Python seleccionado: $PythonPath ($PythonMode)"
 Write-Host 'Validando dependencias del entorno Python...'
-$dependencyProbe = 'import sys;sys.path.insert(0,sys.argv[1]);import django,PIL,requests,waitress,whitenoise'
+$dependencyProbe = 'import sys;sys.path.insert(0,sys.argv[1]);import django,requests,waitress,whitenoise;from PIL import Image'
 $dependencyFix = if ($PythonMode -eq 'VirtualEnvironment') {
     "`"$PythonPath`" -m pip install -r requirements.txt"
 }
