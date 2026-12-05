@@ -67,13 +67,9 @@ function Invoke-Django {
         [string[]]$Arguments,
         [string]$FailureMessage
     )
-    # Compatible con Python Embedded, que ignora el PYTHONPATH del proceso.
-    $bootstrap = @'
-import runpy, sys
-sys.path.insert(0, sys.argv.pop(1))
-runpy.run_path(sys.argv.pop(1), run_name="__main__")
-'@
-    $pythonArguments = @('-c', $bootstrap, $ProjectPath, $ManagePath)
+    # manage.py adds the project root and local libs itself, including when
+    # the interpreter is the Windows Embedded distribution.
+    $pythonArguments = @($ManagePath)
     $pythonArguments += $Arguments
     Invoke-CheckedCommand `
         -FilePath $PythonPath `
@@ -206,12 +202,7 @@ $env:WAITRESS_THREADS = '8'
 $env:WAITRESS_CHANNEL_TIMEOUT = '120'
 
 Write-Host 'Validando dependencias del entorno Python...'
-$dependencyProbe = @'
-import sys
-sys.path.insert(0, sys.argv[1])
-import django, PIL, requests, waitress, whitenoise
-print("Dependencias OK")
-'@
+$dependencyProbe = 'import sys;sys.path.insert(0,sys.argv[1]);import django,PIL,requests,waitress,whitenoise'
 $dependencyFix = if ($PythonMode -eq 'VirtualEnvironment') {
     "`"$PythonPath`" -m pip install -r requirements.txt"
 }
@@ -232,11 +223,8 @@ Invoke-Django -Arguments @('check', '--deploy') `
     -FailureMessage 'Django check --deploy detecto un error'
 
 Write-Host 'Validando conexion con la base de datos...'
-Invoke-Django -Arguments @(
-    'shell',
-    '-c',
-    'from django.db import connection; connection.ensure_connection(); print("Base de datos OK")'
-) -FailureMessage 'No fue posible conectar con la base de datos'
+Invoke-Django -Arguments @('check', '--database', 'default') `
+    -FailureMessage 'No fue posible validar la base de datos'
 
 Write-Host 'Comprobando migraciones pendientes...'
 Invoke-Django -Arguments @('migrate', '--check') -FailureMessage (
