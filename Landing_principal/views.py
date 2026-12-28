@@ -7,9 +7,15 @@ from django.conf import settings
 from django.core.cache import cache
 from django.http import JsonResponse
 from django.shortcuts import render
+from django.shortcuts import get_object_or_404, redirect
+from django.contrib import messages
+from django.contrib.auth.decorators import login_required
+from django.db.models import Count
+from django.http import FileResponse, HttpResponseForbidden
+from .forms import PublicationForm, SectionForm
 from django.views.decorators.http import require_GET, require_POST
 
-from .models import Announcement, TransitionImage
+from .models import Announcement, TransitionImage, Publication, PublicationSection
 from .services.ai_service import (
     AssistantConnectionError,
     AssistantDisabled,
@@ -29,10 +35,79 @@ SESSION_CLIENT_KEY = 'ai_assistant_client_id'
 def landing_page(request):
     announcement = Announcement.objects.last()
     transition_images = TransitionImage.objects.all()
+    sections = list(PublicationSection.objects.annotate(publication_count=Count('publications')))
+    selected = next((section for section in sections if str(section.pk) == request.GET.get('section')), sections[0] if sections else None)
+    publications = Publication.objects.filter(section=selected) if selected else Publication.objects.none()
+    periods = list(publications.values('year', 'month').distinct().order_by('-year', '-month'))
+    try:
+        year = int(request.GET.get('year', periods[0]['year'] if periods else 0))
+        month = int(request.GET.get('month', periods[0]['month'] if periods else 0))
+    except ValueError:
+        year, month = (periods[0]['year'], periods[0]['month']) if periods else (0, 0)
+    current_publications = list(publications.filter(year=year, month=month))
     return render(request, 'landing_page2.html', {
         'announcement': announcement,
         'transition_images': transition_images,
+        'publication_sections': sections,
+        'selected_section': selected,
+        'publication_periods': periods,
+        'current_publications': current_publications,
+        'selected_year': year,
+        'selected_month': month,
+        'can_edit_publications': request.user.is_staff and any(request.user.has_perm(f'Landing_principal.{permission}_{model}') for model in ('publication', 'publicationsection') for permission in ('add', 'change', 'delete')),
     })
+
+
+@login_required(login_url='/admin/login/')
+def publication_manage(request):
+    if not request.user.is_staff or not any(request.user.has_perm(f'Landing_principal.{permission}_{model}') for model in ('publication', 'publicationsection') for permission in ('add', 'change', 'delete')):
+        return HttpResponseForbidden('No autorizado.')
+    action = request.POST.get('action') if request.method == 'POST' else None
+    section_form = SectionForm(request.POST or None, prefix='section')
+    publication_form = PublicationForm(request.POST or None, request.FILES or None, prefix='publication')
+    if action == 'section_create' and request.user.has_perm('Landing_principal.add_publicationsection') and section_form.is_valid():
+        section_form.save()
+        messages.success(request, 'Sección creada.')
+        return redirect('landing_page')
+    if action == 'publication_create' and request.user.has_perm('Landing_principal.add_publication') and publication_form.is_valid():
+        publication_form.save()
+        messages.success(request, 'Publicación agregada.')
+        return redirect('landing_page')
+    if action == 'section_update' and request.user.has_perm('Landing_principal.change_publicationsection'):
+        section = get_object_or_404(PublicationSection, pk=request.POST.get('section_id'))
+        section_form = SectionForm(request.POST, instance=section, prefix='section')
+        if section_form.is_valid():
+            section_form.save()
+            messages.success(request, 'Sección actualizada.')
+            return redirect('landing_page')
+    if action == 'section_delete' and request.user.has_perm('Landing_principal.delete_publicationsection'):
+        section = get_object_or_404(PublicationSection, pk=request.POST.get('section_id'))
+        if section.publications.exists():
+            messages.error(request, 'No se puede eliminar una sección con publicaciones.')
+        else:
+            section.delete()
+            messages.success(request, 'Sección eliminada.')
+        return redirect('landing_page')
+    if action == 'publication_update' and request.user.has_perm('Landing_principal.change_publication'):
+        publication = get_object_or_404(Publication, pk=request.POST.get('publication_id'))
+        publication_form = PublicationForm(request.POST, request.FILES, instance=publication, prefix='publication')
+        if publication_form.is_valid():
+            publication_form.save()
+            messages.success(request, 'Publicación actualizada.')
+            return redirect('landing_page')
+    if action == 'publication_delete' and request.user.has_perm('Landing_principal.delete_publication'):
+        publication = get_object_or_404(Publication, pk=request.POST.get('publication_id'))
+        publication.delete()
+        messages.success(request, 'Publicación eliminada.')
+        return redirect('landing_page')
+    if request.method == 'POST' and not ((action in {'section_create', 'section_update'} and section_form.errors) or (action in {'publication_create', 'publication_update'} and publication_form.errors)):
+        return HttpResponseForbidden('Operación no autorizada.')
+    return render(request, 'publication_manage.html', {'section_form': section_form, 'publication_form': publication_form, 'sections': PublicationSection.objects.all(), 'publications': Publication.objects.select_related('section')[:100]})
+
+
+def publication_download(request, pk):
+    publication = get_object_or_404(Publication, pk=pk)
+    return FileResponse(publication.image.open('rb'), as_attachment=True, filename=publication.image.name.rsplit('/', 1)[-1])
 
 
 def announcements_history(request):

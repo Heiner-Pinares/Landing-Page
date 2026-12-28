@@ -6,13 +6,11 @@ document.addEventListener("DOMContentLoaded", () => {
     const closeAnnouncementBtn = document.getElementById('close-announcement');
     const announcementImage = document.getElementById('announcement-image');
 
-    // // Verificar si el anuncio ya fue mostrado
-    // const announcementSeen = localStorage.getItem("announcementSeen");
-
-    // if (!announcementSeen) {
-        if (announcement) {
-            // Mostrar el anuncio automáticamente al cargar la página
-            announcement.style.display = 'flex';
+        if (announcement && announcementImage) {
+            document.getElementById('open-current-announcement')?.addEventListener('click', (event) => {
+                event.stopPropagation();
+                announcement.style.display = 'flex';
+            });
 
             // Ocultar el anuncio al hacer clic en cualquier parte de la pantalla
             document.addEventListener('click', (event) => {
@@ -447,3 +445,38 @@ function updateClock() {
 }
 setInterval(updateClock, 1000); // Actualizar cada segundo
 document.addEventListener('DOMContentLoaded', updateClock);
+
+document.addEventListener('DOMContentLoaded', () => {
+    const slides = [...document.querySelectorAll('.publication-slide')];
+    if (!slides.length) return;
+    let current = 0;
+    const previous = document.getElementById('publication-prev');
+    const next = document.getElementById('publication-next');
+    const counter = document.getElementById('publication-counter');
+    const lightbox = document.getElementById('publication-lightbox');
+    const lightboxImage = lightbox.querySelector('img');
+    const show = (index) => {
+        current = (index + slides.length) % slides.length;
+        slides.forEach((slide, position) => slide.classList.toggle('active', position === current));
+        counter.textContent = `${current + 1} / ${slides.length}`;
+    };
+    previous.disabled = next.disabled = slides.length < 2;
+    previous.addEventListener('click', () => show(current - 1));
+    next.addEventListener('click', () => show(current + 1));
+    slides.forEach((slide) => slide.querySelector('img').addEventListener('click', () => {
+        const image = slide.querySelector('img');
+        lightboxImage.src = image.src;
+        lightboxImage.alt = image.alt;
+        lightbox.hidden = false;
+        document.getElementById('publication-lightbox-close').focus();
+    }));
+    const close = () => { lightbox.hidden = true; lightboxImage.removeAttribute('src'); };
+    document.getElementById('publication-lightbox-close').addEventListener('click', close);
+    lightbox.addEventListener('click', (event) => { if (event.target === lightbox) close(); });
+    document.addEventListener('keydown', (event) => {
+        if (lightbox.hidden && !document.activeElement.closest('.publication-library')) return;
+        if (event.key === 'Escape' && !lightbox.hidden) close();
+        if (event.key === 'ArrowLeft') show(current - 1);
+        if (event.key === 'ArrowRight') show(current + 1);
+    });
+});

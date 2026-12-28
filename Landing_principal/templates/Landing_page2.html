@@ -5,11 +5,58 @@
 {% block content %}
 {% load static %}
 
+<section class="portal-hero" aria-labelledby="portal-title">
+  <div class="portal-hero-inner">
+    <p class="portal-eyebrow">PORTAL INTERNO · CLARO PERÚ</p>
+    <h1 id="portal-title">Gerencia de Facturación</h1>
+    <p>Información y plataformas de trabajo en un solo lugar.</p>
+    <div class="portal-hero-links">
+      <a href="#publicaciones">Publicaciones</a>
+      <a href="#acciones">Acciones rápidas</a>
+      <a href="{% url 'announcements_history' %}">Historial de anuncios</a>
+      <button type="button" id="open-welcome-video">Ver bienvenida</button>
+      {% if announcement and announcement.image %}<button type="button" id="open-current-announcement">Ver anuncio</button>{% endif %}
+    </div>
+  </div>
+</section>
+
+<section id="publicaciones" class="publication-library" aria-labelledby="publication-title">
+  <div class="publication-heading">
+    <div><span class="portal-eyebrow">INFORMACIÓN VISUAL</span><h2 id="publication-title">Publicaciones</h2><p>Consulta imágenes por sección y periodo.</p></div>
+    {% if can_edit_publications %}<a class="publication-edit" href="{% url 'publication_manage' %}">Editar</a>{% endif %}
+  </div>
+  {% if messages %}<div class="publication-notices" role="status">{% for message in messages %}<p>{{ message }}</p>{% endfor %}</div>{% endif %}
+  {% if publication_sections %}
+    <nav class="publication-tabs" aria-label="Secciones de publicaciones">
+      {% for section in publication_sections %}<a class="{% if section.pk == selected_section.pk %}active{% endif %}" href="?section={{ section.pk }}#publicaciones">{{ section.name }} <small>{{ section.publication_count }}</small></a>{% endfor %}
+    </nav>
+    <div class="publication-layout">
+      <div class="publication-stage">
+        {% if current_publications %}
+          <div class="publication-stage-top"><span>{{ selected_section.name }} · {{ selected_month|stringformat:'02d' }}/{{ selected_year }}</span><span id="publication-counter">1 / {{ current_publications|length }}</span></div>
+          <div class="publication-viewer">
+            <button type="button" id="publication-prev" aria-label="Imagen anterior">‹</button>
+            {% for publication in current_publications %}<figure class="publication-slide{% if forloop.first %} active{% endif %}" data-index="{{ forloop.counter0 }}"><img src="{{ publication.image.url }}" alt="{{ publication.title }}" loading="lazy"><figcaption><strong>{{ publication.title }}</strong><a href="{% url 'publication_download' publication.pk %}">Descargar original</a></figcaption></figure>{% endfor %}
+            <button type="button" id="publication-next" aria-label="Imagen siguiente">›</button>
+          </div>
+          <p class="publication-hint">Haz clic en la imagen para ampliarla · Usa ← y → para navegar</p>
+        {% else %}<div class="publication-empty">Esta sección todavía no tiene imágenes para el periodo seleccionado.</div>{% endif %}
+      </div>
+      <aside class="publication-history" aria-labelledby="history-title"><h3 id="history-title">Historial</h3>
+        {% if publication_periods %}<div class="publication-periods">{% for period in publication_periods %}<a class="{% if period.year == selected_year and period.month == selected_month %}active{% endif %}" href="?section={{ selected_section.pk }}&year={{ period.year }}&month={{ period.month }}#publicaciones">{{ period.month|stringformat:'02d' }}/{{ period.year }}</a>{% endfor %}</div>
+        {% else %}<p>No hay periodos publicados aún.</p>{% endif %}
+      </aside>
+    </div>
+  {% else %}<div class="publication-empty">Aún no hay secciones de publicaciones. Un administrador puede crear la primera desde el panel de administración.</div>{% endif %}
+</section>
+
+<div class="publication-lightbox" id="publication-lightbox" hidden role="dialog" aria-modal="true" aria-label="Imagen ampliada"><button type="button" id="publication-lightbox-close" aria-label="Cerrar imagen">×</button><img alt=""></div>
+
 <!-- ===== MODAL DE VIDEO DE BIENVENIDA ===== -->
-<div id="video-modal-overlay" style="display:flex;">
+<div id="video-modal-overlay" style="display:none;">
   <div id="video-modal-box">
     <span id="video-modal-close">&times;</span>
-    <video id="intro-video" autoplay muted playsinline>
+    <video id="intro-video" controls playsinline>
       <source src="{% static 'videos/trailer_guardianes.mp4' %}" type="video/mp4">
     </video>
   </div>
@@ -43,6 +90,10 @@
   document.addEventListener("DOMContentLoaded", function () {
     var overlay = document.getElementById("video-modal-overlay");
     var closeBtn = document.getElementById("video-modal-close");
+    document.getElementById("open-welcome-video").addEventListener("click", function () {
+      overlay.style.display = "flex";
+      document.getElementById("intro-video").play();
+    });
     closeBtn.addEventListener("click", function () {
       overlay.style.display = "none";
       var v = document.getElementById("intro-video");
@@ -102,8 +153,15 @@
 
 
 <!-- implementando botones de acciones principales -->
-<div class="custom-container">
+<div class="custom-container" id="acciones">
     <h1 class="custom-title">Acciones Rápidas</h1>
+    <p class="directory-intro">Tus plataformas de trabajo, en un solo lugar.</p>
+    <div class="directory-controls">
+      <input id="directory-search" type="search" aria-label="Buscar herramienta" placeholder="Buscar una herramienta...">
+      <select id="directory-category" aria-label="Filtrar por categoría"><option value="all">Todas las categorías</option><option value="personas">Personas y accesos</option><option value="finanzas">Finanzas y facturación</option><option value="operaciones">Operaciones</option><option value="soporte">Conocimiento y soporte</option></select>
+      <button id="directory-favorites" type="button" aria-pressed="false">☆ Favoritos</button>
+      <span id="directory-count" role="status"></span>
+    </div>
     <div class="custom-actions-grid">
       <a href="http://intranetrrhh/web_regasistencia/DefaultBody.aspx" target="_blank" class="custom-action-button custom-action-delegar">
         <i class="fas fa-calendar-check custom-icon"></i>

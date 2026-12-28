@@ -24,6 +24,33 @@ class TransitionImage(models.Model):
     def __str__(self):
         return f"Imagen de transición - {self.id}"
 
+
+class PublicationSection(models.Model):
+    name = models.CharField(max_length=80, unique=True)
+    order = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        ordering = ['order', 'name']
+
+    def __str__(self):
+        return self.name
+
+
+class Publication(models.Model):
+    section = models.ForeignKey(PublicationSection, on_delete=models.PROTECT, related_name='publications')
+    title = models.CharField(max_length=160)
+    image = models.ImageField(upload_to='publications/%Y/%m/')
+    year = models.PositiveSmallIntegerField()
+    month = models.PositiveSmallIntegerField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-year', '-month', '-created_at', '-id']
+        indexes = [models.Index(fields=['section', '-year', '-month'], name='Landing_pr_section_37dd70_idx')]
+
+    def __str__(self):
+        return f'{self.title} ({self.month:02d}/{self.year})'
+
 # myapp/models.py
 from django.contrib.auth.models import User
 from django.db import models
