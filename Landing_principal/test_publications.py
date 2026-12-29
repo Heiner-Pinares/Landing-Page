@@ -2,7 +2,7 @@ from django.contrib.auth.models import User
 from django.test import TestCase
 from django.urls import reverse
 
-from .models import Publication, PublicationSection
+from .models import Publication, PublicationSection, TransitionImage
 
 
 class PublicationLibraryTests(TestCase):
@@ -68,3 +68,23 @@ class PublicationLibraryTests(TestCase):
         publication.refresh_from_db()
         self.assertEqual((publication.section, publication.year, publication.month, publication.title), (self.news, 2026, 12, 'Nueva versión'))
         self.assertEqual(publication.image.name, 'publications/enero.png')
+
+
+class ExistingImagesTests(TestCase):
+    def test_existing_transition_images_appear_in_the_library(self):
+        TransitionImage.objects.create(image='transitions/cronograma_mayo.png')
+        response = self.client.get(reverse('landing_page'))
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.context['legacy_selected'])
+        self.assertContains(response, 'transitions/cronograma_mayo.png')
+        self.assertContains(response, 'Cronogramas anteriores')
+        self.assertNotContains(response, 'class="carousel-container"')
+
+    def test_existing_images_remain_available_after_new_publications(self):
+        TransitionImage.objects.create(image='transitions/cronograma_mayo.png')
+        section = PublicationSection.objects.create(name='Comunicados')
+        Publication.objects.create(section=section, title='Nuevo', image='publications/nuevo.png', year=2027, month=1)
+        response = self.client.get(reverse('landing_page'), {'section': 'legacy'})
+        self.assertTrue(response.context['legacy_selected'])
+        self.assertContains(response, 'transitions/cronograma_mayo.png')
+        self.assertNotContains(response, 'publications/nuevo.png')

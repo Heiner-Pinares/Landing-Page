@@ -34,9 +34,15 @@ SESSION_CLIENT_KEY = 'ai_assistant_client_id'
 
 def landing_page(request):
     announcement = Announcement.objects.last()
-    transition_images = TransitionImage.objects.all()
+    transition_images = list(TransitionImage.objects.all())
     sections = list(PublicationSection.objects.annotate(publication_count=Count('publications')))
-    selected = next((section for section in sections if str(section.pk) == request.GET.get('section')), sections[0] if sections else None)
+    requested_section = request.GET.get('section')
+    matched_section = next((section for section in sections if str(section.pk) == requested_section), None)
+    legacy_selected = bool(transition_images) and (
+        requested_section == 'legacy' or
+        (not requested_section and not Publication.objects.exists())
+    )
+    selected = None if legacy_selected else (matched_section or (sections[0] if sections else None))
     publications = Publication.objects.filter(section=selected) if selected else Publication.objects.none()
     periods = list(publications.values('year', 'month').distinct().order_by('-year', '-month'))
     try:
@@ -48,6 +54,7 @@ def landing_page(request):
     return render(request, 'landing_page2.html', {
         'announcement': announcement,
         'transition_images': transition_images,
+        'legacy_selected': legacy_selected,
         'publication_sections': sections,
         'selected_section': selected,
         'publication_periods': periods,

@@ -23,16 +23,25 @@
 <section id="publicaciones" class="publication-library" aria-labelledby="publication-title">
   <div class="publication-heading">
     <div><span class="portal-eyebrow">INFORMACIÓN VISUAL</span><h2 id="publication-title">Publicaciones</h2><p>Consulta imágenes por sección y periodo.</p></div>
-    {% if can_edit_publications %}<a class="publication-edit" href="{% url 'publication_manage' %}">Editar</a>{% endif %}
+    {% if can_edit_publications or not user.is_authenticated %}<a class="publication-edit" href="{% url 'publication_manage' %}">Editar</a>{% endif %}
   </div>
   {% if messages %}<div class="publication-notices" role="status">{% for message in messages %}<p>{{ message }}</p>{% endfor %}</div>{% endif %}
-  {% if publication_sections %}
+  {% if publication_sections or transition_images %}
     <nav class="publication-tabs" aria-label="Secciones de publicaciones">
+      {% if transition_images %}<a class="{% if legacy_selected %}active{% endif %}" href="?section=legacy#publicaciones">Cronogramas anteriores <small>{{ transition_images|length }}</small></a>{% endif %}
       {% for section in publication_sections %}<a class="{% if section.pk == selected_section.pk %}active{% endif %}" href="?section={{ section.pk }}#publicaciones">{{ section.name }} <small>{{ section.publication_count }}</small></a>{% endfor %}
     </nav>
     <div class="publication-layout">
       <div class="publication-stage">
-        {% if current_publications %}
+        {% if legacy_selected %}
+          <div class="publication-stage-top"><span>Cronogramas anteriores</span><span id="publication-counter">1 / {{ transition_images|length }}</span></div>
+          <div class="publication-viewer">
+            <button type="button" id="publication-prev" aria-label="Imagen anterior">‹</button>
+            {% for image in transition_images %}<figure class="publication-slide{% if forloop.first %} active{% endif %}" data-index="{{ forloop.counter0 }}"><img src="{{ image.image.url }}" alt="Cronograma anterior {{ forloop.counter }}" loading="lazy"><figcaption><strong>Cronograma {{ forloop.counter }}</strong><a href="{{ image.image.url }}" download>Descargar original</a></figcaption></figure>{% endfor %}
+            <button type="button" id="publication-next" aria-label="Imagen siguiente">›</button>
+          </div>
+          <p class="publication-hint">Haz clic en la imagen para ampliarla · Usa ← y → para navegar</p>
+        {% elif current_publications %}
           <div class="publication-stage-top"><span>{{ selected_section.name }} · {{ selected_month|stringformat:'02d' }}/{{ selected_year }}</span><span id="publication-counter">1 / {{ current_publications|length }}</span></div>
           <div class="publication-viewer">
             <button type="button" id="publication-prev" aria-label="Imagen anterior">‹</button>
@@ -43,11 +52,12 @@
         {% else %}<div class="publication-empty">Esta sección todavía no tiene imágenes para el periodo seleccionado.</div>{% endif %}
       </div>
       <aside class="publication-history" aria-labelledby="history-title"><h3 id="history-title">Historial</h3>
-        {% if publication_periods %}<div class="publication-periods">{% for period in publication_periods %}<a class="{% if period.year == selected_year and period.month == selected_month %}active{% endif %}" href="?section={{ selected_section.pk }}&year={{ period.year }}&month={{ period.month }}#publicaciones">{{ period.month|stringformat:'02d' }}/{{ period.year }}</a>{% endfor %}</div>
+        {% if legacy_selected %}<p>Los cronogramas anteriores se muestran en su formato original.</p>
+        {% elif publication_periods %}<div class="publication-periods">{% for period in publication_periods %}<a class="{% if period.year == selected_year and period.month == selected_month %}active{% endif %}" href="?section={{ selected_section.pk }}&year={{ period.year }}&month={{ period.month }}#publicaciones">{{ period.month|stringformat:'02d' }}/{{ period.year }}</a>{% endfor %}</div>
         {% else %}<p>No hay periodos publicados aún.</p>{% endif %}
       </aside>
     </div>
-  {% else %}<div class="publication-empty">Aún no hay secciones de publicaciones. Un administrador puede crear la primera desde el panel de administración.</div>{% endif %}
+  {% else %}<div class="publication-empty">Aún no hay publicaciones. Un administrador puede crear una sección y cargar la primera imagen.</div>{% endif %}
 </section>
 
 <div class="publication-lightbox" id="publication-lightbox" hidden role="dialog" aria-modal="true" aria-label="Imagen ampliada"><button type="button" id="publication-lightbox-close" aria-label="Cerrar imagen">×</button><img alt=""></div>
@@ -135,21 +145,6 @@
     </a>       
     
 </div>
-
-
-<div class="carousel-container">
-  <div class="carousel">
-      {% for image in transition_images %}
-      <img src="{{ image.image.url }}" alt="Imagen de transición" class="{% if forloop.first %}active{% endif %}">
-      {% endfor %}
-  </div>
-  <div class="carousel-indicators">
-      {% for image in transition_images %}
-      <span class="indicator {% if forloop.first %}active{% endif %}" data-index="{{ forloop.counter0 }}"></span>
-      {% endfor %}
-  </div>
-</div>
-
 
 
 <!-- implementando botones de acciones principales -->

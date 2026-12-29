@@ -53,6 +53,28 @@ function Get-PortListener {
         Select-Object -First 1
 }
 
+function Sync-StaticFiles {
+    $secret = [Environment]::GetEnvironmentVariable('DJANGO_SECRET_KEY', 'Process')
+    if ([string]::IsNullOrWhiteSpace($secret)) {
+        $secret = [Environment]::GetEnvironmentVariable('DJANGO_SECRET_KEY', 'Machine')
+    }
+    if ([string]::IsNullOrWhiteSpace($secret)) {
+        throw 'Falta DJANGO_SECRET_KEY. No se pueden actualizar los archivos estaticos.'
+    }
+
+    $env:DJANGO_SECRET_KEY = $secret
+    $env:DJANGO_DEBUG = 'False'
+    $env:DJANGO_ALLOWED_HOSTS = [string]$config.AllowedHosts
+    $env:DJANGO_CSRF_TRUSTED_ORIGINS = [string]$config.CsrfTrustedOrigins
+    $env:DJANGO_STATIC_ROOT = [string]$config.StaticPath
+    $managePath = Join-Path ([string]$config.ProjectPath) 'manage.py'
+    Write-Host "Actualizando CSS y JavaScript en $($config.StaticPath)..."
+    & ([string]$config.PythonPath) $managePath collectstatic --noinput --verbosity 0
+    if ($LASTEXITCODE -ne 0) {
+        throw "collectstatic fallo con codigo $LASTEXITCODE. Revisa el entorno Python y los permisos de $($config.StaticPath)."
+    }
+}
+
 function Start-Portal {
     $listener = Get-PortListener
     if ($listener) {
@@ -75,6 +97,7 @@ function Start-Portal {
         Write-Error "No existe la tarea $($config.TaskName). Ejecuta publicar_portal_windows.ps1."
         return $false
     }
+    Sync-StaticFiles
     Start-ScheduledTask -TaskName ([string]$config.TaskName)
     Write-Host "Iniciando $($config.TaskName)..."
 
